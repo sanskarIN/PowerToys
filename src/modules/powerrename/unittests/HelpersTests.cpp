@@ -7,6 +7,61 @@ using namespace Microsoft::VisualStudio::CppUnitTestFramework;
 
 namespace HelpersTests
 {
+    TEST_CLASS(TrimAndDateDetectionTests)
+    {
+    public:
+        TEST_METHOD(EmptyAndWhitespaceOnlyNames)
+        {
+            for (PCWSTR input : { L"", L" ", L"\t  ", L"...", L" \t. " })
+            {
+                wchar_t output[16] = L"sentinel";
+                Assert::AreEqual(S_OK, GetTrimmedFileName(output, ARRAYSIZE(output), input));
+                Assert::AreEqual(L"", output);
+            }
+        }
+
+        TEST_METHOD(TrimmingPreservesInteriorWhitespace)
+        {
+            wchar_t output[32]{};
+            Assert::AreEqual(S_OK, GetTrimmedFileName(output, ARRAYSIZE(output), L"  a b.txt.  "));
+            Assert::AreEqual(L"a b.txt", output);
+        }
+
+        TEST_METHOD(TrimmingInPlace)
+        {
+            wchar_t output[32] = L"  alpha.txt. ";
+            Assert::AreEqual(S_OK, GetTrimmedFileName(output, ARRAYSIZE(output), output));
+            Assert::AreEqual(L"alpha.txt", output);
+        }
+
+        TEST_METHOD(TrimBufferBoundaries)
+        {
+            wchar_t output[4]{};
+            Assert::AreEqual(S_OK, GetTrimmedFileName(output, ARRAYSIZE(output), L"abc"));
+            Assert::AreEqual(L"abc", output);
+            Assert::AreEqual(STRSAFE_E_INSUFFICIENT_BUFFER, GetTrimmedFileName(output, ARRAYSIZE(output), L"abcd"));
+            Assert::AreEqual(L"abc", output);
+        }
+
+        TEST_METHOD(InvalidTrimArguments)
+        {
+            wchar_t output[8]{};
+            Assert::AreEqual(E_INVALIDARG, GetTrimmedFileName(nullptr, 8, L"a"));
+            Assert::AreEqual(E_INVALIDARG, GetTrimmedFileName(output, 0, L"a"));
+            Assert::AreEqual(E_INVALIDARG, GetTrimmedFileName(output, 8, nullptr));
+        }
+
+        TEST_METHOD(DateDetectionNullAndEscapedInputs)
+        {
+            Assert::IsFalse(isFileTimeUsed(nullptr));
+            Assert::IsFalse(isFileTimeUsed(L""));
+            Assert::IsFalse(isFileTimeUsed(L"ordinary.txt"));
+            Assert::IsFalse(isFileTimeUsed(L"$YYYY"));
+            Assert::IsTrue(isFileTimeUsed(L"$YYYY"));
+            Assert::IsTrue(isFileTimeUsed(L"$$YYYY"));
+        }
+    };
+
     TEST_CLASS(GetMetadataFileNameTests)
     {
     public:
