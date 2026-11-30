@@ -2,6 +2,8 @@
 #include <PowerRenameInterfaces.h>
 #include <PowerRenameManager.h>
 #include <PowerRenameItem.h>
+#include <PowerRenameRegEx.h>
+#include <Renaming.h>
 #include "MockPowerRenameItem.h"
 #include "MockPowerRenameManagerEvents.h"
 #include "TestFileHelper.h"
@@ -326,6 +328,64 @@ namespace PowerRenameManagerTests
             };
 
             RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"bar", SYSTEMTIME{ 2020, 7, 3, 22, 15, 6, 42, 453 }, DEFAULT_FLAGS | Lowercase | ExtensionOnly);
+        }
+
+        TEST_METHOD (VerifyCaseFormattingPreviewPreservesFilenameSemantics)
+        {
+            struct Scenario
+            {
+                PCWSTR original;
+                PCWSTR search;
+                PCWSTR replace;
+                DWORD flags;
+                PCWSTR expected;
+                PowerRenameItemRenameStatus status;
+                bool wouldRename;
+            };
+
+            const Scenario scenarios[] = {
+                { L"\u3000123.txt", L"", L"", Titlecase, nullptr, PowerRenameItemRenameStatus::ShouldRename, false },
+                { L"\u3000123.txt", L"", L"", Capitalized | ExtensionOnly, nullptr, PowerRenameItemRenameStatus::ShouldRename, false },
+                { L" 123.txt", L"", L"", Uppercase | NameOnly, nullptr, PowerRenameItemRenameStatus::ShouldRename, false },
+                { L"\u3000foo.txt", L"", L"", Uppercase | NameOnly, L"\u3000FOO.txt", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"foo.TXT", L"foo", L"", Titlecase | NameOnly, L".TXT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"foo.TXT", L"foo", L"", Capitalized | NameOnly, L".TXT", PowerRenameItemRenameStatus::ShouldRename, true },
+                { L"foo.txt", L"foo", L"draft/report", Titlecase, L"draft/report.txt", PowerRenameItemRenameStatus::ItemNameInvalidChar, false },
+                { L"foo.txt", L"foo", L"draft\\report", Capitalized, L"draft\\report.txt", PowerRenameItemRenameStatus::ItemNameInvalidChar, false },
+                { L" foo.txt", L"foo", L"bar", Uppercase | NameOnly, L"BAR.txt", PowerRenameItemRenameStatus::ShouldRename, true },
+            };
+
+            for (const auto& scenario : scenarios)
+            {
+                CComPtr<IPowerRenameRegEx> regex;
+                Assert::IsTrue(SUCCEEDED(CPowerRenameRegEx::s_CreateInstance(&regex)));
+                Assert::IsTrue(SUCCEEDED(regex->PutFlags(scenario.flags)));
+                Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(scenario.search)));
+                Assert::IsTrue(SUCCEEDED(regex->PutReplaceTerm(scenario.replace)));
+
+                const std::wstring path = std::wstring{ L"C:\\PowerRenameTest\\" } + scenario.original;
+                CComPtr<IPowerRenameItem> item;
+                Assert::IsTrue(SUCCEEDED(CMockPowerRenameItem::CreateInstance(
+                    path.c_str(), scenario.original, 0, false, SYSTEMTIME{}, &item)));
+
+                unsigned long index = 0;
+                const bool wouldRename = DoRename(regex, index, item);
+                PWSTR preview = nullptr;
+                Assert::IsTrue(SUCCEEDED(item->GetNewName(&preview)));
+                const bool hasPreview = preview != nullptr;
+                const std::wstring actual = preview ? preview : L"";
+                CoTaskMemFree(preview);
+
+                PowerRenameItemRenameStatus status{};
+                Assert::IsTrue(SUCCEEDED(item->GetStatus(&status)));
+                Assert::IsTrue(status == scenario.status);
+                Assert::AreEqual(scenario.wouldRename, wouldRename);
+                Assert::AreEqual(scenario.expected != nullptr, hasPreview);
+                if (scenario.expected)
+                {
+                    Assert::AreEqual(scenario.expected, actual.c_str());
+                }
+            }
         }
 
         TEST_METHOD (VerifyFileAttributesNoPadding)
