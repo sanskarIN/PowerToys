@@ -2,6 +2,8 @@
 #include <PowerRenameInterfaces.h>
 #include <PowerRenameManager.h>
 #include <PowerRenameItem.h>
+#include <PowerRenameRegEx.h>
+#include <Renaming.h>
 #include "MockPowerRenameItem.h"
 #include "MockPowerRenameManagerEvents.h"
 #include "TestFileHelper.h"
@@ -314,6 +316,55 @@ namespace PowerRenameManagerTests
             };
 
             RenameHelper(renamePairs, ARRAYSIZE(renamePairs), L"foo", L"bar", SYSTEMTIME{ 2020, 7, 3, 22, 15, 6, 42, 453 }, DEFAULT_FLAGS | Lowercase | ExtensionOnly);
+        }
+
+        TEST_METHOD (VerifyFormattingPreservesExistingWhitespace)
+        {
+            struct TestCase
+            {
+                PCWSTR original;
+                PCWSTR search;
+                PCWSTR replacement;
+                DWORD flags;
+                PCWSTR expected;
+            };
+
+            const TestCase cases[] = {
+                { L"\u3000123.txt", L"", L"", Titlecase, nullptr },
+                { L"\u3000123.txt", L"", L"", Capitalized | ExtensionOnly, nullptr },
+                { L" 123.txt", L"", L"", Uppercase | NameOnly, nullptr },
+                { L"\u3000foo.txt", L"", L"", Uppercase | NameOnly, L"\u3000FOO.txt" },
+                { L" foo.txt", L"foo", L"bar", Uppercase | NameOnly, L"BAR.txt" },
+            };
+
+            for (const auto& test : cases)
+            {
+                CComPtr<IPowerRenameRegEx> regex;
+                Assert::IsTrue(SUCCEEDED(CPowerRenameRegEx::s_CreateInstance(&regex)));
+                Assert::IsTrue(SUCCEEDED(regex->PutFlags(test.flags)));
+                Assert::IsTrue(SUCCEEDED(regex->PutSearchTerm(test.search)));
+                Assert::IsTrue(SUCCEEDED(regex->PutReplaceTerm(test.replacement)));
+
+                const std::wstring path = std::wstring{ L"C:\\PowerRenameTest\\" } + test.original;
+                CComPtr<IPowerRenameItem> item;
+                Assert::IsTrue(SUCCEEDED(CMockPowerRenameItem::CreateInstance(
+                    path.c_str(), test.original, 0, false, SYSTEMTIME{}, &item)));
+
+                unsigned long index = 0;
+                const bool wouldRename = DoRename(regex, index, item);
+                PWSTR preview = nullptr;
+                Assert::IsTrue(SUCCEEDED(item->GetNewName(&preview)));
+                const bool hadPreview = preview != nullptr;
+                const std::wstring actual = preview ? preview : L"";
+                CoTaskMemFree(preview);
+
+                Assert::AreEqual(test.expected != nullptr, wouldRename);
+                Assert::AreEqual(test.expected != nullptr, hadPreview);
+                if (test.expected)
+                {
+                    Assert::AreEqual(test.expected, actual.c_str());
+                }
+            }
         }
 
         TEST_METHOD (VerifyFileAttributesNoPadding)
