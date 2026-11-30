@@ -18,6 +18,41 @@ TEST_CLASS_INITIALIZE(ClassInitialize)
 #define TESTS_PARTIAL
 #include "CommonRegExTests.h"
 
+TEST_METHOD(EnumerationRejectsOverflowingAttributes)
+{
+    const auto options = parseEnumOptions(L"${start=999999999999999999,increment=-999999999999999999,padding=999999999999999999}");
+    Assert::AreEqual(size_t{ 1 }, options.size());
+    Assert::IsFalse(options[0].start.has_value());
+    Assert::IsFalse(options[0].increment.has_value());
+    Assert::IsFalse(options[0].padding.has_value());
+    const Enumerator counter{ options[0] };
+    Assert::AreEqual(int32_t{ 3 }, counter.enumerate(3));
+}
+
+TEST_METHOD(EnumerationCounterSaturatesAtSignedBounds)
+{
+    EnumOptions positive;
+    positive.start = (std::numeric_limits<int32_t>::max)() - 1;
+    positive.increment = 2;
+    Assert::AreEqual((std::numeric_limits<int32_t>::max)(), Enumerator{ positive }.enumerate(1));
+
+    EnumOptions negative;
+    negative.start = (std::numeric_limits<int32_t>::min)() + 1;
+    negative.increment = -2;
+    Assert::AreEqual((std::numeric_limits<int32_t>::min)(), Enumerator{ negative }.enumerate(1));
+    Assert::AreEqual((std::numeric_limits<int32_t>::min)(), Enumerator{ negative }.enumerate((std::numeric_limits<unsigned long>::max)()));
+}
+
+TEST_METHOD(EnumerationSupportsOrdinaryNegativeIncrement)
+{
+    EnumOptions options;
+    options.start = 10;
+    options.increment = -3;
+    const Enumerator counter{ options };
+    Assert::AreEqual(int32_t{ 10 }, counter.enumerate(0));
+    Assert::AreEqual(int32_t{ -2 }, counter.enumerate(4));
+}
+
 TEST_METHOD(VerifyMatchAllWildcardUseRegEx)
 {
     CComPtr<IPowerRenameRegEx> renameRegEx;

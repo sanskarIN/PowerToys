@@ -1,6 +1,9 @@
 #pragma once
 
 #include "pch.h"
+#include <algorithm>
+#include <cstdint>
+#include <limits>
 
 struct EnumSpan
 {
@@ -36,7 +39,16 @@ struct Enumerator
     {
     }
 
-    inline int32_t enumerate(const unsigned long index) const { return start + static_cast<int32_t>(index * increment); }
+    inline int32_t enumerate(const unsigned long index) const
+    {
+        // Windows unsigned long and int are 32-bit; the complete expression
+        // fits in int64_t, even at the largest supported index.
+        const int64_t value = static_cast<int64_t>(start) +
+                              static_cast<int64_t>(index) * static_cast<int64_t>(increment);
+        return static_cast<int32_t>(std::clamp(value,
+            static_cast<int64_t>((std::numeric_limits<int32_t>::min)()),
+            static_cast<int64_t>((std::numeric_limits<int32_t>::max)())));
+    }
 
     inline size_t printTo(wchar_t* buf, const size_t bufSize, const unsigned long index) const
     {

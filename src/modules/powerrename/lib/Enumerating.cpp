@@ -2,7 +2,33 @@
 
 #include "Enumerating.h"
 
+#include <charconv>
+#include <system_error>
 #include <common\utils\string_utils.h>
+
+namespace
+{
+    template<typename T>
+    std::optional<T> ParseEnumInteger(const std::wstring& value)
+    {
+        for (wchar_t ch : value)
+        {
+            if (ch > 127)
+            {
+                return std::nullopt;
+            }
+        }
+
+        const std::string narrow = unwide(value);
+        T result{};
+        const auto [end, error] = std::from_chars(narrow.data(), narrow.data() + narrow.size(), result);
+        if (error != std::errc{} || end != narrow.data() + narrow.size())
+        {
+            return std::nullopt;
+        }
+        return result;
+    }
+}
 
 std::vector<EnumOptions> parseEnumOptions(const std::wstring& replaceWith)
 {
@@ -10,7 +36,6 @@ std::vector<EnumOptions> parseEnumOptions(const std::wstring& replaceWith)
     static const std::wregex enumIncrementRegex(LR"(increment=(-?\d+))");
     static const std::wregex enumPaddingRegex(LR"(padding=(\d+))");
 
-    std::string buf;
     std::vector<EnumOptions> options;
     std::wregex enumGroupRegex(LR"(\$\{.*?\})");
     for (std::wsregex_iterator i{ begin(replaceWith), end(replaceWith), enumGroupRegex }, end; i != end; ++i)
@@ -25,18 +50,15 @@ std::vector<EnumOptions> parseEnumOptions(const std::wstring& replaceWith)
         std::wsmatch subMatch;
         if (std::regex_search(matchString, subMatch, enumStartRegex))
         {
-            buf = unwide(subMatch[1].str());
-            std::from_chars(buf.data(), buf.data() + buf.size(), option.start.emplace());
+            option.start = ParseEnumInteger<int>(subMatch[1].str());
         }
         if (std::regex_search(matchString, subMatch, enumIncrementRegex))
         {
-            buf = unwide(subMatch[1].str());
-            std::from_chars(buf.data(), buf.data() + buf.size(), option.increment.emplace());
+            option.increment = ParseEnumInteger<int>(subMatch[1].str());
         }
         if (std::regex_search(matchString, subMatch, enumPaddingRegex))
         {
-            buf = unwide(subMatch[1].str());
-            std::from_chars(buf.data(), buf.data() + buf.size(), option.padding.emplace());
+            option.padding = ParseEnumInteger<uint32_t>(subMatch[1].str());
         }
 
         options.emplace_back(std::move(option));
