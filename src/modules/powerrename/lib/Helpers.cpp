@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <cstring>
 #include "Helpers.h"
 #include "MetadataTypes.h"
 #include <regex>
@@ -64,30 +65,29 @@ namespace
 
 HRESULT GetTrimmedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source)
 {
-    HRESULT hr = E_INVALIDARG;
-    if (source)
+    if (!result || !source || cchMax == 0 || cchMax > STRSAFE_MAX_CCH)
     {
-        PWSTR newName = nullptr;
-        hr = SHStrDup(source, &newName);
-        if (SUCCEEDED(hr))
-        {
-            size_t firstValidIndex = 0, lastValidIndex = wcslen(newName) - 1;
-            while (firstValidIndex <= lastValidIndex && iswspace(newName[firstValidIndex]))
-            {
-                firstValidIndex++;
-            }
-            while (firstValidIndex <= lastValidIndex && (iswspace(newName[lastValidIndex]) || newName[lastValidIndex] == L'.'))
-            {
-                lastValidIndex--;
-            }
-            newName[lastValidIndex + 1] = '\0';
-
-            hr = StringCchCopy(result, cchMax, newName + firstValidIndex);
-        }
-        CoTaskMemFree(newName);
+        return E_INVALIDARG;
     }
 
-    return hr;
+    // Use a half-open range so empty and all-whitespace names cannot underflow.
+    size_t first = 0;
+    size_t end = wcslen(source);
+    while (first < end && iswspace(source[first]))
+    {
+        ++first;
+    }
+    while (first < end && (iswspace(source[end - 1]) || source[end - 1] == L'.'))
+    {
+        --end;
+    }
+
+    const size_t length = end - first;
+    const size_t copied = (std::min)(length, static_cast<size_t>(cchMax - 1));
+    // memmove also supports callers that trim an existing buffer in place.
+    memmove(result, source + first, copied * sizeof(wchar_t));
+    result[copied] = L'\0';
+    return copied == length ? S_OK : STRSAFE_E_INSUFFICIENT_BUFFER;
 }
 
 HRESULT GetTransformedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR source, DWORD flags, bool isFolder)
@@ -295,6 +295,11 @@ HRESULT GetTransformedFileName(_Out_ PWSTR result, UINT cchMax, _In_ PCWSTR sour
 
 bool isFileTimeUsed(_In_ PCWSTR source)
 {
+    if (!source || !*source)
+    {
+        return false;
+    }
+
     bool used = false;
     static const std::array patterns = {
         std::wregex{ L"(([^\\$]|^)(\\$\\$)*)\\$Y" }, 
