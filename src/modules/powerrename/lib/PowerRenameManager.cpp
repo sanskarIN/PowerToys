@@ -660,6 +660,12 @@ HRESULT CPowerRenameManager::_PerformFileOperation()
     // Wait for existing regex thread to finish
     _WaitForRegExWorkerThread();
 
+    // Reuse the manual-reset gate only after clearing the previous operation.
+    if (!ResetEvent(m_startFileOpWorkerEvent))
+    {
+        return HRESULT_FROM_WIN32(GetLastError());
+    }
+
     // Create worker thread which will perform the actual rename
     HRESULT hr = _CreateFileOpWorkerThread();
     if (SUCCEEDED(hr))
@@ -694,10 +700,12 @@ HRESULT CPowerRenameManager::_PerformFileOperation()
             }
         }
 
+        CloseHandle(m_fileOpWorkerThreadHandle);
+        m_fileOpWorkerThreadHandle = nullptr;
         _OnRenameCompleted();
     }
 
-    return S_OK;
+    return hr;
 }
 
 HRESULT CPowerRenameManager::_CreateFileOpWorkerThread()
@@ -707,8 +715,9 @@ HRESULT CPowerRenameManager::_CreateFileOpWorkerThread()
     if (pwtd)
     {
         pwtd->hwndManager = m_hwndMessage;
-        pwtd->startEvent = m_startRegExWorkerEvent;
+        pwtd->startEvent = m_startFileOpWorkerEvent;
         pwtd->cancelEvent = nullptr;
+        pwtd->hwndParent = m_hwndParent;
         pwtd->spsrm = this;
         m_fileOpWorkerThreadHandle = CreateThread(nullptr, 0, s_fileOpWorkerThread, pwtd, 0, nullptr);
         hr = E_FAIL;
