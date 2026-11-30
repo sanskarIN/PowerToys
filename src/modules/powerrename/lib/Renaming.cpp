@@ -3,12 +3,18 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <string_view>
 
 #include "Renaming.h"
 #include <Helpers.h>
 #include "MetadataPatternExtractor.h"
 #include "PowerRenameRegEx.h"
 namespace fs = std::filesystem;
+
+static bool ContainsInvalidFilenameCharacters(PCWSTR name)
+{
+    return std::wstring_view{ name }.find_first_of(L"<>:\"\\/|?*") != std::wstring_view::npos;
+}
 
 // Names that differ only in Unicode normalization form (NFD vs. NFC) are the same name.
 // Unlike lstrcmp, linguistically equal names such as U+00DF (sharp s) and "ss" are different.
@@ -201,7 +207,8 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     // as nullptr so we clear the renamed column
     // Except string transformation is selected.
 
-    if (newName == nullptr && (flags & Uppercase || flags & Lowercase || flags & Titlecase || flags & Capitalized))
+    const bool formattingOnly = newName == nullptr && (flags & (Uppercase | Lowercase | Titlecase | Capitalized));
+    if (formattingOnly)
     {
         SHStrDup(sourceName, &newName);
     }
@@ -240,14 +247,21 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     }
 
     wchar_t trimmedName[MAX_PATH] = { 0 };
-    if (newNameToUse != nullptr)
+    if (newNameToUse != nullptr && !formattingOnly)
     {
         winrt::check_hresult(GetTrimmedFileName(trimmedName, ARRAYSIZE(trimmedName), newNameToUse));
         newNameToUse = trimmedName;
     }
 
+    // Validate before using filesystem::path inside the case formatter. An
+    // invalid separator must not disappear when stem() drops a directory.
+    // An empty filename-only replacement must also keep its original extension:
+    // ".TXT" by itself is a dotfile, not a filename with extension ".TXT".
+    const bool emptyNameOnly = !isFolder && (flags & NameOnly) && newName && !*newName;
     wchar_t transformedName[MAX_PATH] = { 0 };
-    if (newNameToUse != nullptr && (flags & Uppercase || flags & Lowercase || flags & Titlecase || flags & Capitalized))
+    if (newNameToUse != nullptr && !emptyNameOnly &&
+        !ContainsInvalidFilenameCharacters(newNameToUse) &&
+        (flags & (Uppercase | Lowercase | Titlecase | Capitalized)))
     {
         try
         {
@@ -270,21 +284,12 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     if (newNameToUse != nullptr)
     {
         wouldRename = true;
-        std::wstring newNameToUseWstr{ newNameToUse };
         PWSTR path = nullptr;
         spItem->GetPath(&path);
 
         // Following characters cannot be used for file names.
         // Ref https://learn.microsoft.com/windows/win32/fileio/naming-a-file#naming-conventions
-        if (newNameToUseWstr.contains('<') ||
-            newNameToUseWstr.contains('>') ||
-            newNameToUseWstr.contains(':') ||
-            newNameToUseWstr.contains('"') ||
-            newNameToUseWstr.contains('\\') ||
-            newNameToUseWstr.contains('/') ||
-            newNameToUseWstr.contains('|') ||
-            newNameToUseWstr.contains('?') ||
-            newNameToUseWstr.contains('*'))
+        if (ContainsInvalidFilenameCharacters(newNameToUse))
         {
             spItem->PutStatus(PowerRenameItemRenameStatus::ItemNameInvalidChar);
             wouldRename = false;
