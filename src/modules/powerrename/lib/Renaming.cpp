@@ -179,7 +179,8 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
     // as nullptr so we clear the renamed column
     // Except string transformation is selected.
 
-    if (newName == nullptr && (flags & Uppercase || flags & Lowercase || flags & Titlecase || flags & Capitalized))
+    const bool formattingOnly = newName == nullptr && (flags & (Uppercase | Lowercase | Titlecase | Capitalized));
+    if (formattingOnly)
     {
         SHStrDup(sourceName, &newName);
     }
@@ -217,8 +218,9 @@ bool DoRename(CComPtr<IPowerRenameRegEx>& spRenameRegEx, unsigned long& itemEnum
         }
     }
 
+    // Case formatting alone should preserve whitespace already present in the name.
     wchar_t trimmedName[MAX_PATH] = { 0 };
-    if (newNameToUse != nullptr)
+    if (newNameToUse != nullptr && !formattingOnly)
     {
         winrt::check_hresult(GetTrimmedFileName(trimmedName, ARRAYSIZE(trimmedName), newNameToUse));
         newNameToUse = trimmedName;
