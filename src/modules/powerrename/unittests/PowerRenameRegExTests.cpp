@@ -18,6 +18,37 @@ TEST_CLASS_INITIALIZE(ClassInitialize)
 #define TESTS_PARTIAL
 #include "CommonRegExTests.h"
 
+TEST_METHOD(RandomTokensRejectInvalidLengths)
+{
+    for (PCWSTR input : { L"${rstringdigit=0}", L"${rstringalpha=-1}", L"${rstringalnum=256}",
+                          L"${rstringdigit=999999999999999999999999}", L"${rstringdigit=2junk}",
+                          L"${prefixrstringdigit=3}", L"${rstringdigit=}", L"${ruuidv4extra}" })
+    {
+        Assert::IsTrue(parseRandomizerOptions(input).empty());
+    }
+}
+
+TEST_METHOD(RandomTokensKeepLengthsCategoriesAndOffsets)
+{
+    const auto options = parseRandomizerOptions(L"a${rstringdigit=1}-${rstringalpha=255}-${ruuidv4}");
+    Assert::AreEqual(size_t{ 3 }, options.size());
+    Assert::IsTrue(options[0].digit.value_or(false));
+    Assert::AreEqual(1, options[0].length.value_or(0));
+    Assert::AreEqual(size_t{ 1 }, options[0].replaceStrSpan.offset);
+    Assert::IsTrue(options[1].alpha.value_or(false));
+    Assert::AreEqual(255, options[1].length.value_or(0));
+    Assert::IsTrue(options[2].uuid.value_or(false));
+    Assert::IsFalse(options[2].length.has_value());
+}
+
+TEST_METHOD(RandomTokensRecoverAfterInvalidGroup)
+{
+    const auto options = parseRandomizerOptions(L"${rstringdigit=99999999999}-${rstringalnum=12}");
+    Assert::AreEqual(size_t{ 1 }, options.size());
+    Assert::IsTrue(options[0].alnum.value_or(false));
+    Assert::AreEqual(12, options[0].length.value_or(0));
+}
+
 TEST_METHOD(VerifyMatchAllWildcardUseRegEx)
 {
     CComPtr<IPowerRenameRegEx> renameRegEx;
